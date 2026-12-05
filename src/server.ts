@@ -65,6 +65,11 @@ if (import.meta.main) {
     const server = startWok({ port, outputRoot });
     console.log(`Wok is ready at ${server.url.origin}`);
     console.log(`Extracted folders go to ${outputRoot}`);
+    if (process.env.WOK_DESKTOP === "1") {
+      // Electron owns this pipe. A closed pipe also handles an unexpected exit.
+      process.stdin.once("end", () => { void server.stop(true); });
+      process.stdin.resume();
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

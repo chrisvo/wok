@@ -1,20 +1,31 @@
 # Wok
 
-Wok is a local browser app for making and opening ZIP files. Drop in a folder, pick a compression setting, and download a ZIP. Open an existing archive to search its paths and see how much space each file takes before extracting it.
+Wok is a desktop app for making and opening ZIP files. Drop in a folder, pick a compression setting, and save a ZIP. Open an existing archive to search its paths and see how much space each file takes before extracting it.
 
 ![Wok creating a ZIP from a folder with nested files](docs/wok.png)
 
-## Run Wok
+## Install Wok
 
-Wok requires [Bun](https://bun.com/docs/installation) with [native ZIP support](https://github.com/oven-sh/bun/pull/49771). If your Bun build predates ZIP support, switch to canary with `bun upgrade --canary`. Wok was tested on Bun `1.4.6-canary.1+87cb532dc`.
+Choose the installer for your platform from [GitHub Releases](https://github.com/chrisvo/wok/releases/latest). Wok bundles Bun and opens in its own window.
+
+| Platform | Install |
+| --- | --- |
+| macOS, Apple Silicon or Intel | Open the matching `.dmg` and drag Wok into Applications. The app is ad hoc signed and has no Apple notarization. |
+| Windows x64 | Run the `-setup.exe` installer, then launch Wok from Start. The installer has no publisher signature. |
+| Debian or Ubuntu x64 | Open the `.deb` in your software installer, or install it with `sudo apt install ./Wok-<version>-linux-amd64.deb`. Launch Wok from your app menu. |
+
+## Run from source
+
+Building Wok requires [Bun](https://bun.com/docs/installation) with [native ZIP support](https://github.com/oven-sh/bun/pull/49771) and Node.js 22.12 or later. If your Bun build predates ZIP support, switch to canary with `bun upgrade --canary`.
 
 ```sh
 git clone https://github.com/chrisvo/wok.git
 cd wok
-bun run start
+bun install --frozen-lockfile
+bun run desktop
 ```
 
-Open [127.0.0.1:4173](http://127.0.0.1:4173) in your browser. The app has no runtime packages to install. Press Ctrl+C in the terminal to stop it.
+To run the browser version, use `bun run start` and open [127.0.0.1:4173](http://127.0.0.1:4173).
 
 ## Work with archives
 
@@ -22,17 +33,17 @@ Open [127.0.0.1:4173](http://127.0.0.1:4173) in your browser. The app has no run
 
 **Open ZIP.** Choose or drop one archive to see its paths, original sizes, and packed sizes. Use **Filter by path** to find an entry without extracting the archive.
 
-**Extract to disk.** Wok writes to a new subfolder of `~/Downloads/Wok` each time. The result includes the folder path so you can copy it into your file manager. Set `WOK_OUTPUT_DIR` to choose a different destination or `WOK_PORT` to change the local port.
+**Extract to disk.** Wok writes to a new folder in your Downloads folder under `Wok` each time. Use **File → Open Extractions Folder** in the desktop app to find it, or copy the folder path from the result. Set `WOK_OUTPUT_DIR` to choose a different destination when running Wok from a terminal. The browser version also accepts `WOK_PORT`.
 
 ```sh
 WOK_OUTPUT_DIR="$HOME/Archives" WOK_PORT=4400 bun run start
 ```
 
-The browser can send up to 128 MiB per operation. Folder selections include the files the browser exposes, so empty folders are omitted when creating a ZIP.
+Wok accepts up to 128 MiB per operation. Folder selections include the files exposed by the file picker, so empty folders are omitted when creating a ZIP.
 
 ## How it works
 
-Wok uses [`Bun.Archive`](https://bun.com/docs/runtime/archive#zip-archives) to compress and extract files on multiple threads. Its archive browser reads the ZIP index through Bun’s `node:zlib` implementation without inflating the entries. The server listens on the loopback interface and all ZIP operations run on your computer.
+Wok uses [`Bun.Archive`](https://bun.com/docs/runtime/archive#zip-archives) to compress and extract files on multiple threads. Its archive browser reads the ZIP index through Bun’s `node:zlib` implementation without inflating the entries. The desktop window runs in Electron and talks to the bundled Bun engine over loopback. All ZIP operations run on your computer.
 
 ## Development
 
@@ -40,6 +51,9 @@ Wok uses [`Bun.Archive`](https://bun.com/docs/runtime/archive#zip-archives) to c
 bun install --frozen-lockfile
 bun run typecheck
 bun test
+bun run desktop:package
 ```
+
+The packaging command writes an installer for the current platform to `dist/`. A Git tag matching the package version triggers the [release workflow](.github/workflows/desktop-release.yml), which builds, tests, and publishes the installers and their SHA-256 checksums.
 
 Wok is released under the [MIT license](LICENSE).

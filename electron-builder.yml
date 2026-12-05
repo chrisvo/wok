@@ -1,0 +1,29 @@
+appId: io.github.chrisvo.wok
+productName: Wok
+publish: null
+directories:
+  output: dist
+files:
+  - .desktop/main.cjs
+  - LICENSE
+extraResources:
+  - from: .desktop
+    to: .
+    filter: ["wok-engine", "wok-engine.exe"]
+icon: desktop/icon.png
+mac:
+  target: dmg
+  identity: "-"
+  notarize: false
+  category: public.app-category.utilities
+  artifactName: Wok-${version}-mac-${arch}.${ext}
+win:
+  target: nsis
+  artifactName: Wok-${version}-windows-${arch}-setup.${ext}
+nsis:
+  createStartMenuShortcut: true
+linux:
+  target: deb
+  category: Utility
+  syncDesktopName: true
+  artifactName: Wok-${version}-linux-${arch}.${ext}

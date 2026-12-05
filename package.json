@@ -1,18 +1,32 @@
 {
   "name": "wok",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "productName": "Wok",
+  "desktopName": "io.github.chrisvo.wok.desktop",
   "description": "A local ZIP workbench powered by Bun",
   "private": true,
   "type": "module",
   "license": "MIT",
   "repository": "https://github.com/chrisvo/wok",
+  "homepage": "https://github.com/chrisvo/wok",
+  "author": {
+    "name": "Chris Vo",
+    "email": "10274674+chrisvo@users.noreply.github.com"
+  },
+  "main": ".desktop/main.cjs",
   "scripts": {
     "start": "bun src/server.ts",
+    "desktop": "bun run desktop:build && electron .",
+    "desktop:build": "bun scripts/build-desktop.ts",
+    "desktop:package": "bun run desktop:build && electron-builder --publish never",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
   "devDependencies": {
     "bun-types": "1.4.5-canary.20261205T140927",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.65.2",
     "typescript": "7.0.2"
   }
 }
