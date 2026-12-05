@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
+import { archiveEngine, installDesktopZip } from "./zip";
 
 const links = new Set([
   "https://bun.com/docs/runtime/archive#zip-archives",
@@ -13,28 +14,35 @@ const links = new Set([
 const onMac = process.platform === "darwin";
 const appId = "io.github.chrisvo.wok";
 
-let engine: ChildProcessWithoutNullStreams | undefined;
+let engine: ChildProcess | undefined;
 let window: BrowserWindow | undefined;
 let origin: string | undefined;
 let quitting = false;
 
-function startEngine(outputRoot: string): Promise<string> {
+function startEngine(outputRoot: string): Promise<{ local: string; runJob: ReturnType<typeof archiveEngine> }> {
   const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), ".desktop");
   const name = process.platform === "win32" ? "wok-engine.exe" : "wok-engine";
   const child = spawn(join(resources, name), [], {
     env: { ...process.env, WOK_DESKTOP: "1", WOK_PORT: "0", WOK_OUTPUT_DIR: outputRoot },
     windowsHide: true,
-    stdio: "pipe",
+    stdio: ["pipe", "pipe", "pipe", "ipc"],
+    serialization: "json",
   });
+  const { stdin, stdout, stderr: errorStream } = child;
+  if (!stdin || !stdout || !errorStream) {
+    child.kill();
+    throw new Error("Could not open pipes to Wok’s ZIP engine.");
+  }
   engine = child;
-  child.stdin.on("error", () => {});
+  const runJob = archiveEngine(child);
+  stdin.on("error", () => {});
 
   let stderr = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4000); });
+  errorStream.setEncoding("utf8");
+  errorStream.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4000); });
 
   return new Promise((ready, fail) => {
-    const lines = createInterface({ input: child.stdout });
+    const lines = createInterface({ input: stdout });
     const timeout = setTimeout(() => {
       fail(new Error("The ZIP engine did not start in time."));
     }, 15_000);
@@ -42,9 +50,9 @@ function startEngine(outputRoot: string): Promise<string> {
     lines.once("line", (line) => {
       clearTimeout(timeout);
       lines.close();
-      child.stdout.resume();
+      stdout.resume();
       const local = /^Wok is ready at (http:\/\/127\.0\.0\.1:[0-9]+)$/.exec(line)?.[1];
-      if (local) ready(local);
+      if (local) ready({ local, runJob });
       else fail(new Error("The ZIP engine did not return a local address."));
     });
 
@@ -85,6 +93,7 @@ function openWindow(local: string) {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      preload: join(app.getAppPath(), ".desktop", "preload.cjs"),
     },
   });
   window = win;
@@ -142,7 +151,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("before-quit", () => {
     quitting = true;
-    engine?.stdin.end();
+    if (engine?.connected) engine.disconnect();
+    engine?.stdin?.end();
   });
   app.on("window-all-closed", () => {
     if (!onMac) app.quit();
@@ -159,8 +169,11 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(async () => {
     const outputRoot = resolve(process.env.WOK_OUTPUT_DIR ?? join(app.getPath("downloads"), "Wok"));
     installMenu(outputRoot);
-    origin = await startEngine(outputRoot);
-    if (!quitting) openWindow(origin);
+    const { local, runJob } = await startEngine(outputRoot);
+    if (quitting) return;
+    origin = local;
+    installDesktopZip(() => window, local, runJob);
+    openWindow(local);
   }).catch((error: Error) => {
     if (quitting) return;
     dialog.showErrorBox("Could not start Wok", error.message);

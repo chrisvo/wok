@@ -29,7 +29,7 @@ To run the browser version, use `bun run start` and open [127.0.0.1:4173](http:/
 
 ## Work with archives
 
-**Create ZIP.** Drop files or folders into Wok, or choose them with the file pickers. Files inside a folder keep their relative paths. Choose a name and click **Create and download**. Deflate is the default for compatibility with standard ZIP readers. Store skips compression, and Zstandard is an option if your reader supports it.
+**Create ZIP.** Drop files or folders into Wok, or choose them with the file pickers. Files inside a folder keep their relative paths. Choose a name and click **Create and save** on desktop or **Create and download** in the browser. Deflate is the default for compatibility with standard ZIP readers. Store skips compression, and Zstandard is an option if your reader supports it.
 
 **Open ZIP.** Choose or drop one archive to see its paths, original sizes, and packed sizes. Use **Filter by path** to find an entry without extracting the archive.
 
@@ -39,11 +39,11 @@ To run the browser version, use `bun run start` and open [127.0.0.1:4173](http:/
 WOK_OUTPUT_DIR="$HOME/Archives" WOK_PORT=4400 bun run start
 ```
 
-Wok accepts up to 128 MiB per operation. Folder selections include the files exposed by the file picker, so empty folders are omitted when creating a ZIP.
+The browser version accepts up to 128 MiB per operation. The desktop app reads files directly from disk and has no upload limit. Folder selections include the files exposed by the file picker, so empty folders are omitted when creating a ZIP.
 
 ## How it works
 
-Wok uses [`Bun.Archive`](https://bun.com/docs/runtime/archive#zip-archives) to compress and extract files on multiple threads. Its archive browser reads the ZIP index through Bun’s `node:zlib` implementation without inflating the entries. The desktop window runs in Electron and talks to the bundled Bun engine over loopback. All ZIP operations run on your computer.
+Wok uses [`Bun.Archive`](https://bun.com/docs/runtime/archive#zip-archives) to compress and extract files on multiple threads. Its archive browser reads the ZIP index through Bun’s `node:zlib` implementation without inflating the entries. In the desktop app, Electron passes user-selected file paths to the bundled Bun engine. Bun reads the inputs and writes the ZIP directly on disk. All ZIP operations run on your computer.
 
 ## Development
 

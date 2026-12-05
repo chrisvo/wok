@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as zlib from "node:zlib";
-import { compression, isMethod, uploadLimit } from "./shared";
-import type { Entry, Extraction } from "./shared";
+import { compression, isMethod, isZipPath, uploadLimit } from "./shared";
+import type { CompressionMethod, DesktopJob, Entry, Extraction, SavedArchive } from "./shared";
 
 export class InputError extends Error {
   constructor(message: string, public readonly status = 400) {
@@ -24,6 +24,25 @@ export async function requireNativeZip() {
   throw new Error("Wok needs a Bun build with native ZIP support. Run bun upgrade --canary.");
 }
 
+function zipOptions(method: CompressionMethod, requestedLevel?: number): Bun.ZipArchiveOptions {
+  const options: Bun.ZipArchiveOptions = { format: "zip", compress: method };
+  if (method !== "store") {
+    const { defaultLevel, maxLevel } = compression[method];
+    const level = requestedLevel ?? defaultLevel;
+    if (!Number.isInteger(level) || level < 1 || level > maxLevel) {
+      throw new InputError(`Choose a compression level between 1 and ${maxLevel}.`);
+    }
+    options.level = level;
+  }
+  return options;
+}
+
+export async function saveZipToDisk(job: Extract<DesktopJob, { kind: "save" }>): Promise<SavedArchive> {
+  const files = Object.fromEntries(job.files.map(({ path, source }) => [path, Bun.file(source)]));
+  await Bun.Archive.write(job.destination, files, zipOptions(job.method, job.level));
+  return { bytes: (await stat(job.destination)).size };
+}
+
 export async function createZip(request: Request): Promise<Blob> {
   const form = await request.formData().catch(() => {
     throw new InputError("Choose files and try again. The upload could not be read.");
@@ -32,18 +51,8 @@ export async function createZip(request: Request): Promise<Blob> {
   if (!isMethod(method)) {
     throw new InputError("Choose Deflate, Store, or Zstandard compression.");
   }
-
-  const options: Bun.ZipArchiveOptions = { format: "zip", compress: method };
-  if (method !== "store") {
-    const rawLevel = form.get("level");
-    const { defaultLevel, maxLevel } = compression[method];
-    const level = rawLevel === null ? defaultLevel : Number(rawLevel);
-    if (!Number.isInteger(level) || level < 1 || level > maxLevel) {
-      throw new InputError(`Choose a compression level between 1 and ${maxLevel}.`);
-    }
-    options.level = level;
-  }
-
+  const level = form.get("level");
+  const options = zipOptions(method, level === null ? undefined : Number(level));
   const files = form.getAll("file");
   const rawPaths = form.get("paths");
   let paths: unknown;
@@ -60,9 +69,7 @@ export async function createZip(request: Request): Promise<Blob> {
   let size = 0;
   for (const [index, file] of files.entries()) {
     const path: unknown = paths[index];
-    if (typeof path !== "string" || path.split("/").some(
-      (part) => !part || part === "." || part === ".." || /[\\\x00-\x1f]/.test(part),
-    ) || typeof file === "string") {
+    if (!isZipPath(path) || typeof file === "string") {
       throw new InputError("A file has a path Wok cannot put in a ZIP.");
     }
     if (entries.has(path)) {
@@ -98,23 +105,25 @@ async function withZipFile<T>(request: Request, use: (path: string) => Promise<T
 }
 
 export function inspectZip(request: Request): Promise<Entry[]> {
-  return withZipFile(request, async (path) => {
-    const archive = await zlib.ZipFile.open(path);
-    try {
-      const entries: Entry[] = [];
-      for (const [name, entry] of archive.entriesSync()) {
-        entries.push({
-          path: name,
-          size: entry.size,
-          compressedSize: entry.compressedSize,
-          kind: entry.isDirectory ? "directory" : entry.isSymlink ? "symlink" : "file",
-        });
-      }
-      return entries;
-    } finally {
-      await archive.close();
+  return withZipFile(request, inspectZipFile);
+}
+
+export async function inspectZipFile(path: string): Promise<Entry[]> {
+  const archive = await zlib.ZipFile.open(path);
+  try {
+    const entries: Entry[] = [];
+    for (const [name, entry] of archive.entriesSync()) {
+      entries.push({
+        path: name,
+        size: entry.size,
+        compressedSize: entry.compressedSize,
+        kind: entry.isDirectory ? "directory" : entry.isSymlink ? "symlink" : "file",
+      });
     }
-  });
+    return entries;
+  } finally {
+    await archive.close();
+  }
 }
 
 export function extractZip(
@@ -122,17 +131,19 @@ export function extractZip(
   outputRoot: string,
   archiveName: string,
 ): Promise<Extraction> {
-  return withZipFile(request, async (path) => {
-    const safeName = archiveName.replace(/\.zip$/i, "").replace(/[^\p{L}\p{N}_-]+/gu, "-");
-    const prefix = [...safeName].slice(0, 50).join("").replace(/^-+|-+$/g, "") || "archive";
-    await mkdir(outputRoot, { recursive: true });
-    const directory = await mkdtemp(join(outputRoot, `${prefix}-`));
-    try {
-      const count = await new Bun.Archive(Bun.file(path), { format: "zip" }).extract(directory);
-      return { directory, count };
-    } catch (error) {
-      await rm(directory, { recursive: true, force: true });
-      throw error;
-    }
-  });
+  return withZipFile(request, (path) => extractZipFile(path, outputRoot, archiveName));
+}
+
+export async function extractZipFile(path: string, outputRoot: string, archiveName: string): Promise<Extraction> {
+  const safeName = archiveName.replace(/\.zip$/i, "").replace(/[^\p{L}\p{N}_-]+/gu, "-");
+  const prefix = [...safeName].slice(0, 50).join("").replace(/^-+|-+$/g, "") || "archive";
+  await mkdir(outputRoot, { recursive: true });
+  const directory = await mkdtemp(join(outputRoot, `${prefix}-`));
+  try {
+    const count = await new Bun.Archive(Bun.file(path), { format: "zip" }).extract(directory);
+    return { directory, count };
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
 }

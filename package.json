@@ -1,6 +1,6 @@
 {
   "name": "wok",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "productName": "Wok",
   "desktopName": "io.github.chrisvo.wok.desktop",
   "description": "A local ZIP workbench powered by Bun",

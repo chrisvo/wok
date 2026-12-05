@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { createZip, extractZip, InputError, inspectZip, requireNativeZip } from "./archives";
+import { basename, join, resolve } from "node:path";
+import { createZip, extractZip, extractZipFile, InputError, inspectZip, inspectZipFile, requireNativeZip, saveZipToDisk } from "./archives";
 import { uploadLimit } from "./shared";
+import type { DesktopJob, EngineRequest, EngineResponse } from "./shared";
 import page from "./web/index.html";
 
 interface WokOptions {
@@ -54,6 +55,26 @@ export function startWok({ port, outputRoot }: WokOptions) {
   });
 }
 
+function handleDesktopJobs(outputRoot: string) {
+  function run(job: DesktopJob) {
+    switch (job.kind) {
+      case "save": return saveZipToDisk(job);
+      case "inspect": return inspectZipFile(job.source);
+      case "extract": return extractZipFile(job.source, outputRoot, basename(job.source));
+    }
+  }
+
+  process.on("message", async ({ id, job }: EngineRequest) => {
+    let reply: EngineResponse;
+    try {
+      reply = { id, result: await run(job) };
+    } catch (error) {
+      reply = { id, error: error instanceof Error ? error.message : "The ZIP operation failed." };
+    }
+    if (process.connected) process.send?.(reply, () => {});
+  });
+}
+
 if (import.meta.main) {
   try {
     await requireNativeZip();
@@ -63,6 +84,10 @@ if (import.meta.main) {
     }
     const outputRoot = resolve(process.env.WOK_OUTPUT_DIR ?? join(homedir(), "Downloads", "Wok"));
     const server = startWok({ port, outputRoot });
+    if (process.connected) {
+      handleDesktopJobs(outputRoot);
+      process.once("disconnect", () => { void server.stop(true); });
+    }
     console.log(`Wok is ready at ${server.url.origin}`);
     console.log(`Extracted folders go to ${outputRoot}`);
     if (process.env.WOK_DESKTOP === "1") {

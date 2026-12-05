@@ -27,18 +27,15 @@ try {
   await page.getByRole("heading", { name: "ZIP workbench" }).waitFor();
   await page.locator("#files-input").setInputFiles(source);
 
-  const download = app.evaluate(({ BrowserWindow }, destination) => new Promise((done, fail) => {
-    const timer = setTimeout(() => fail(new Error("The ZIP download did not finish.")), 15_000);
-    BrowserWindow.getAllWindows()[0].webContents.session.once("will-download", (_event, item) => {
-      item.setSavePath(destination);
-      item.once("done", (_event, state) => {
-        clearTimeout(timer);
-        if (state === "completed") done();
-        else fail(new Error(`ZIP download ended with state ${state}.`));
-      });
-    });
-  }), archive);
-  await Promise.all([download, page.getByRole("button", { name: "Create and download" }).click()]);
+  const uploads = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST") uploads.push(request.url());
+  });
+  await app.evaluate(({ dialog }, destination) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
+  }, archive);
+  await page.getByRole("button", { name: "Create and save" }).click();
+  await page.getByText(/^Saved ZIP/).waitFor();
   assert.deepEqual((await readFile(archive)).subarray(0, 4), Buffer.from([80, 75, 3, 4]));
 
   await page.getByRole("button", { name: "Open ZIP", exact: true }).click();
@@ -49,6 +46,7 @@ try {
   const directory = await page.locator("#extraction-path").textContent();
   assert.ok(directory?.startsWith(join(output, "test-")));
   assert.deepEqual(await readFile(join(directory, "input.bin")), contents);
+  assert.deepEqual(uploads, [], "Desktop ZIP actions should pass paths to Bun without an HTTP upload.");
   console.log("The packaged Wok window created, opened, and extracted a ZIP byte for byte.");
 } finally {
   try {

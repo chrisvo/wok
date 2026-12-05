@@ -5,6 +5,7 @@ directories:
   output: dist
 files:
   - .desktop/main.cjs
+  - .desktop/preload.cjs
   - LICENSE
 extraResources:
   - from: .desktop

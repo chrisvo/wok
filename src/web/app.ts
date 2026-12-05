@@ -1,5 +1,14 @@
 import { compression, isMethod, uploadLimit } from "../shared";
-import type { Entry, Extraction } from "../shared";
+import type { DesktopZip, Entry, Extraction, FileSelection } from "../shared";
+
+declare global {
+  interface Window {
+    wokDesktop?: DesktopZip;
+  }
+}
+
+const desktop = window.wokDesktop;
+const fileLimit = desktop ? Infinity : uploadLimit;
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const node = document.getElementById(id);
@@ -87,11 +96,6 @@ for (const eventType of ["dragover", "drop"]) {
   });
 }
 
-interface Selection {
-  path: string;
-  file: File;
-}
-
 function isFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
   return entry.isFile && "file" in entry && typeof entry.file === "function";
 }
@@ -100,7 +104,7 @@ function isDirectoryEntry(entry: FileSystemEntry): entry is FileSystemDirectoryE
   return entry.isDirectory && "createReader" in entry && typeof entry.createReader === "function";
 }
 
-async function readDroppedFiles(data: DataTransfer): Promise<Selection[]> {
+async function readDroppedFiles(data: DataTransfer): Promise<FileSelection[]> {
   const files = [...data.files];
   const entries = [...data.items].flatMap((item) => {
     const entry = item.webkitGetAsEntry?.();
@@ -108,7 +112,7 @@ async function readDroppedFiles(data: DataTransfer): Promise<Selection[]> {
   });
   if (entries.length === 0) return files.map((file) => ({ path: file.name, file }));
 
-  const selection: Selection[] = [];
+  const selection: FileSelection[] = [];
   async function walk(entry: FileSystemEntry, prefix: string) {
     const path = prefix + entry.name;
     if (isFileEntry(entry)) {
@@ -145,6 +149,10 @@ const levelInput = element("level", HTMLInputElement);
 const levelValue = element("level-value", HTMLOutputElement);
 const createButton = element("create-zip", HTMLButtonElement);
 const createStatus = element("create-status", HTMLElement);
+const createLabel = desktop ? "Create and save" : "Create and download";
+
+createButton.textContent = createLabel;
+element("upload-note", HTMLElement).hidden = Boolean(desktop);
 
 const selection = new Map<string, File>();
 let creating = false;
@@ -184,18 +192,18 @@ function renderFiles() {
   fileSummary.textContent = selection.size === 0
     ? "No files selected"
     : `${countLabel(selection.size, "file")} · ${bytes(selectedBytes)}`;
-  createButton.disabled = creating || selection.size === 0 || selectedBytes > uploadLimit;
+  createButton.disabled = creating || selection.size === 0 || selectedBytes > fileLimit;
 }
 
 function reportSelection(duplicates = 0) {
-  if (selectedBytes > uploadLimit) {
+  if (selectedBytes > fileLimit) {
     status(createStatus, "Remove some files to stay within 128 MiB.", true);
   } else {
     status(createStatus, duplicates ? `Skipped ${countLabel(duplicates, "duplicate path")}.` : "");
   }
 }
 
-function addFiles(files: Selection[]) {
+function addFiles(files: FileSelection[]) {
   if (creating) return;
   if (files.length === 0) {
     status(createStatus, "This selection has no files to add.", true);
@@ -260,12 +268,15 @@ function setCreating(busy: boolean) {
   for (const control of [chooseFiles, chooseFolder, clearFiles, archiveName, methodSelect, levelInput]) {
     control.disabled = busy;
   }
-  createButton.textContent = busy ? "Creating ZIP…" : "Create and download";
-  renderFiles();
+  for (const remove of fileList.querySelectorAll<HTMLButtonElement>(".remove")) {
+    remove.disabled = busy;
+  }
+  createButton.textContent = busy ? "Creating ZIP…" : createLabel;
+  createButton.disabled = busy || selection.size === 0 || selectedBytes > fileLimit;
 }
 
-async function downloadZip() {
-  if (creating || !selection.size || selectedBytes > uploadLimit) return;
+async function createArchive() {
+  if (creating || !selection.size || selectedBytes > fileLimit) return;
   const name = archiveName.value.trim().replace(/\.zip$/i, "");
   if (!name || /[<>:"/\\|?*\x00-\x1f]/.test(name)) {
     status(createStatus, "Enter a file name without slashes or special characters.", true);
@@ -273,15 +284,26 @@ async function downloadZip() {
     return;
   }
 
-  const form = new FormData();
-  form.set("method", methodSelect.value);
-  if (methodSelect.value !== "store") form.set("level", levelInput.value);
-  form.set("paths", JSON.stringify([...selection.keys()]));
-  for (const file of selection.values()) form.append("file", file);
+  const method = methodSelect.value;
+  if (!isMethod(method)) return;
+  const level = method === "store" ? undefined : Number(levelInput.value);
 
   setCreating(true);
-  status(createStatus, "Compressing files locally…");
+  status(createStatus, desktop ? "Saving ZIP…" : "Compressing files locally…");
   try {
+    if (desktop) {
+      const files = [...selection].map(([path, file]) => ({ path, file }));
+      const saved = await desktop.save(name, files, method, level);
+      status(createStatus, saved ? `Saved ZIP · ${bytes(saved.bytes)}` : "");
+      return;
+    }
+
+    const form = new FormData();
+    form.set("method", method);
+    if (level !== undefined) form.set("level", String(level));
+    form.set("paths", JSON.stringify([...selection.keys()]));
+    for (const file of selection.values()) form.append("file", file);
+
     const response = await post("/api/create", form);
     const zip = await response.blob();
     const url = URL.createObjectURL(zip);
@@ -302,7 +324,7 @@ async function downloadZip() {
 
 createPanel.addEventListener("submit", (event) => {
   event.preventDefault();
-  void downloadZip();
+  void createArchive();
 });
 
 const chooseZip = element("choose-zip", HTMLButtonElement);
@@ -361,7 +383,7 @@ function setOpenBusy(busy: boolean, label = "Extract to disk") {
 
 async function openZip(file: File) {
   if (openBusy) return;
-  if (file.size > uploadLimit) {
+  if (file.size > fileLimit) {
     status(openStatus, "Choose a ZIP up to 128 MiB.", true);
     return;
   }
@@ -373,8 +395,9 @@ async function openZip(file: File) {
   setOpenBusy(true);
   status(openStatus, "Reading the ZIP index…");
   try {
-    const response = await post("/api/inspect", file);
-    const entries: Entry[] = await response.json();
+    const entries: Entry[] = desktop
+      ? await desktop.inspect(file)
+      : await (await post("/api/inspect", file)).json();
     opened = { file, entries };
     openedName.textContent = file.name;
     openedName.hidden = false;
@@ -423,8 +446,9 @@ async function extractOpenedZip() {
   status(openStatus, "Extracting the ZIP locally…");
   try {
     const query = new URLSearchParams({ name: opened.file.name });
-    const response = await post(`/api/extract?${query}`, opened.file);
-    const result: Extraction = await response.json();
+    const result: Extraction = desktop
+      ? await desktop.extract(opened.file)
+      : await (await post(`/api/extract?${query}`, opened.file)).json();
     extractionPath.textContent = result.directory;
     extractionResult.hidden = false;
     status(openStatus, `Extracted ${countLabel(result.count, "entry", "entries")}.`);
