@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Create, inspect, and extract ZIP archives on your own computer.">
+    <title>Wok · ZIP workbench</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.ts"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="shell masthead-inner">
+        <span class="wordmark"><span class="wok-mark" aria-hidden="true"></span>Wok</span>
+        <span class="local"><span class="local-dot" aria-hidden="true"></span>Files stay on this device</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div class="heading">
+        <h1>ZIP workbench</h1>
+        <nav class="modes" aria-label="Archive tools">
+          <button id="create-mode" type="button" aria-pressed="true" aria-controls="create-panel">Create ZIP</button>
+          <button id="open-mode" type="button" aria-pressed="false" aria-controls="open-panel">Open ZIP</button>
+        </nav>
+      </div>
+
+      <form class="workspace" id="create-panel">
+        <section class="files" aria-label="Files to archive">
+          <div class="drop" id="create-drop">
+            <span class="zip-icon" aria-hidden="true"></span>
+            <h2>Drop files or folders here</h2>
+            <p>Up to 128 MiB per archive</p>
+            <div class="button-row">
+              <button class="button" id="choose-files" type="button">Choose files</button>
+              <button class="button" id="choose-folder" type="button">Choose folder</button>
+            </div>
+            <input id="files-input" type="file" multiple hidden>
+            <input id="folder-input" type="file" webkitdirectory multiple hidden>
+          </div>
+          <div class="list-heading">
+            <h2>Selected files</h2>
+            <button class="text-button" id="clear-files" type="button" hidden>Clear all</button>
+          </div>
+          <p class="muted file-summary" id="file-summary" aria-live="polite">No files selected</p>
+          <ul class="file-list" id="file-list" aria-label="Selected files"></ul>
+        </section>
+
+        <section class="settings card" aria-labelledby="settings-heading">
+          <h2 id="settings-heading">Archive settings</h2>
+          <label class="field">
+            <span>File name</span>
+            <input id="archive-name" type="text" value="archive.zip" required maxlength="120" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>Compression</span>
+            <select id="method" aria-describedby="method-note">
+              <option value="deflate">Deflate</option>
+              <option value="store">Store</option>
+              <option value="zstd">Zstandard</option>
+            </select>
+          </label>
+          <p class="muted method-note" id="method-note">Works with standard ZIP readers.</p>
+          <div class="field" id="level-field">
+            <div class="level-heading">
+              <label for="level">Level</label>
+              <output id="level-value" for="level">6</output>
+            </div>
+            <input id="level" type="range" min="1" max="12" value="6">
+            <div class="range-labels" aria-hidden="true"><span>Fastest</span><span>Smallest</span></div>
+          </div>
+          <button class="button primary" id="create-zip" type="submit" disabled>Create and download</button>
+          <p class="status" id="create-status" role="status"></p>
+        </section>
+      </form>
+
+      <div class="workspace" id="open-panel" hidden>
+        <section class="files" aria-label="ZIP contents">
+          <div class="drop" id="open-drop">
+            <span class="zip-icon" aria-hidden="true"></span>
+            <h2>Drop a ZIP here</h2>
+            <p>Browse the files before extracting</p>
+            <button class="button" id="choose-zip" type="button">Choose ZIP</button>
+            <input id="zip-input" type="file" accept=".zip,application/zip" hidden>
+          </div>
+          <div id="zip-contents" hidden>
+            <div class="list-heading contents-heading">
+              <h2>Contents</h2>
+              <input id="entry-filter" type="search" placeholder="Filter by path" aria-label="Filter by path" autocomplete="off">
+            </div>
+            <p class="muted file-summary" id="entry-summary" aria-live="polite"></p>
+            <div class="table-scroll">
+              <table>
+                <caption class="visually-hidden">Files and folders in the ZIP archive</caption>
+                <thead><tr><th scope="col">Path</th><th scope="col">Size</th><th scope="col">Packed</th></tr></thead>
+                <tbody id="entry-list"></tbody>
+              </table>
+            </div>
+            <button class="button more" id="show-more" type="button" hidden>Show more</button>
+          </div>
+        </section>
+        <section class="settings card" aria-labelledby="extract-heading">
+          <h2 id="extract-heading">Extract archive</h2>
+          <p id="opened-name" class="opened-name" hidden></p>
+          <p class="muted">Wok extracts each ZIP into a new folder.</p>
+          <button class="button primary" id="extract-zip" type="button" disabled>Extract to disk</button>
+          <p class="status" id="open-status" role="status"></p>
+          <div class="extraction-result" id="extraction-result" hidden>
+            <p id="extraction-path" class="extraction-path"></p>
+            <button class="button" id="copy-path" type="button">Copy folder path</button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="shell footer">
+      <span>Powered by <a href="https://bun.com/docs/runtime/archive#zip-archives">Bun’s native ZIP engine</a></span>
+      <a href="https://github.com/chrisvo/wok">Source on GitHub</a>
+    </footer>
+  </body>
+</html>
