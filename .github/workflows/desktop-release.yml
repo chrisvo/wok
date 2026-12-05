@@ -114,7 +114,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          endpoint="repos/$GITHUB_REPOSITORY/releases/tags/$TAG"
+          endpoint=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json apiUrl --jq .apiUrl)
           gh api "$endpoint" > release.json
           if [ "$(jq -r .draft release.json)" = "false" ]; then
             exit 0
