@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
+import { isFileAction } from "../src/shared";
 import { archiveEngine, installDesktopZip } from "./zip";
 
 const links = new Set([
@@ -19,10 +20,14 @@ let window: BrowserWindow | undefined;
 let origin: string | undefined;
 let quitting = false;
 
-function startEngine(outputRoot: string): Promise<{ local: string; runJob: ReturnType<typeof archiveEngine> }> {
+function enginePath() {
   const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), ".desktop");
   const name = process.platform === "win32" ? "wok-engine.exe" : "wok-engine";
-  const child = spawn(join(resources, name), [], {
+  return join(resources, name);
+}
+
+function startEngine(outputRoot: string): Promise<{ local: string; runJob: ReturnType<typeof archiveEngine> }> {
+  const child = spawn(enginePath(), [], {
     env: { ...process.env, WOK_DESKTOP: "1", WOK_PORT: "0", WOK_OUTPUT_DIR: outputRoot },
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe", "ipc"],
@@ -143,7 +148,13 @@ function installMenu(outputRoot: string) {
   Menu.setApplicationMenu(Menu.buildFromTemplate(items));
 }
 
-if (!app.requestSingleInstanceLock()) {
+const args = process.argv.slice(app.isPackaged ? 1 : 2);
+if (isFileAction(args[0])) {
+  execFile(enginePath(), args, { windowsHide: true }, (error, _stdout, stderr) => {
+    if (error) dialog.showErrorBox("Wok could not complete the ZIP action", stderr.trim() || error.message);
+    app.exit(error ? 1 : 0);
+  });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.setName("Wok");

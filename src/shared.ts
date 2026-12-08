@@ -18,6 +18,12 @@ export function isZipPath(value: unknown): value is string {
   );
 }
 
+export type FileAction = "--wok-create-zip" | "--wok-extract-here";
+
+export function isFileAction(value: unknown): value is FileAction {
+  return value === "--wok-create-zip" || value === "--wok-extract-here";
+}
+
 export interface Entry {
   path: string;
   size: number;

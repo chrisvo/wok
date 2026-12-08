@@ -23,6 +23,7 @@ win:
   artifactName: Wok-${version}-windows-${arch}-setup.${ext}
 nsis:
   createStartMenuShortcut: true
+  include: desktop/explorer.nsh
 linux:
   target: deb
   category: Utility

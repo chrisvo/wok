@@ -93,6 +93,14 @@ jobs:
           else
             node scripts/smoke-desktop.mjs "$WOK_EXECUTABLE"
           fi
+      - name: Verify installed Explorer commands
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = $env:TAG.Substring(1)
+          ./scripts/smoke-explorer.ps1 "dist/Wok-$version-windows-x64-setup.exe"
       - name: Upload installer
         env:
           GH_TOKEN: ${{ github.token }}

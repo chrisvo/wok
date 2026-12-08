@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { createZip, extractZip, extractZipFile, InputError, inspectZip, inspectZipFile, requireNativeZip, saveZipToDisk } from "./archives";
-import { uploadLimit } from "./shared";
+import { runFileAction } from "./file-actions";
+import { isFileAction, uploadLimit } from "./shared";
 import type { DesktopJob, EngineRequest, EngineResponse } from "./shared";
 import page from "./web/index.html";
 
@@ -75,26 +76,35 @@ function handleDesktopJobs(outputRoot: string) {
   });
 }
 
+async function main() {
+  await requireNativeZip();
+  const [action, ...sources] = process.argv.slice(2);
+  if (isFileAction(action)) {
+    console.log(await runFileAction(action, sources));
+    return;
+  }
+  const port = Number(process.env.WOK_PORT ?? 4173);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error("Set WOK_PORT to a port between 0 and 65535.");
+  }
+  const outputRoot = resolve(process.env.WOK_OUTPUT_DIR ?? join(homedir(), "Downloads", "Wok"));
+  const server = startWok({ port, outputRoot });
+  if (process.connected) {
+    handleDesktopJobs(outputRoot);
+    process.once("disconnect", () => { void server.stop(true); });
+  }
+  console.log(`Wok is ready at ${server.url.origin}`);
+  console.log(`Extracted folders go to ${outputRoot}`);
+  if (process.env.WOK_DESKTOP === "1") {
+    // Electron owns this pipe. A closed pipe also handles an unexpected exit.
+    process.stdin.once("end", () => { void server.stop(true); });
+    process.stdin.resume();
+  }
+}
+
 if (import.meta.main) {
   try {
-    await requireNativeZip();
-    const port = Number(process.env.WOK_PORT ?? 4173);
-    if (!Number.isInteger(port) || port < 0 || port > 65535) {
-      throw new Error("Set WOK_PORT to a port between 0 and 65535.");
-    }
-    const outputRoot = resolve(process.env.WOK_OUTPUT_DIR ?? join(homedir(), "Downloads", "Wok"));
-    const server = startWok({ port, outputRoot });
-    if (process.connected) {
-      handleDesktopJobs(outputRoot);
-      process.once("disconnect", () => { void server.stop(true); });
-    }
-    console.log(`Wok is ready at ${server.url.origin}`);
-    console.log(`Extracted folders go to ${outputRoot}`);
-    if (process.env.WOK_DESKTOP === "1") {
-      // Electron owns this pipe. A closed pipe also handles an unexpected exit.
-      process.stdin.once("end", () => { void server.stop(true); });
-      process.stdin.resume();
-    }
+    await main();
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

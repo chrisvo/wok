@@ -14,6 +14,15 @@ Choose the installer for your platform from [GitHub Releases](https://github.com
 | Windows x64 | Run the `-setup.exe` installer, then launch Wok from Start. The installer has no publisher signature. |
 | Debian or Ubuntu x64 | Open the `.deb` in your software installer, or install it with `sudo apt install ./Wok-<version>-linux-amd64.deb`. Launch Wok from your app menu. |
 
+## Windows Explorer shortcuts
+
+The Windows installer adds two commands to File Explorer. On Windows 11, right-click and choose **Show more options** to see them.
+
+- **Create ZIP with Wok** saves a Deflate ZIP beside the selected file or folder. A folder named `Photos` becomes `Photos.zip`. A file named `notes.txt` becomes `notes.txt.zip`.
+- **Extract Here with Wok** unpacks the selected ZIP into a new folder beside the archive.
+
+The shortcuts work on one selection at a time and run in the background. If a name is taken, Wok uses the next numbered name, such as `Photos (2).zip`. Folder compression includes empty folders and skips symbolic links. Uninstalling Wok removes both commands.
+
 ## Run from source
 
 Building Wok requires [Bun](https://bun.com/docs/installation) with [native ZIP support](https://github.com/oven-sh/bun/pull/49771) and Node.js 22.12 or later. If your Bun build predates ZIP support, switch to canary with `bun upgrade --canary`.

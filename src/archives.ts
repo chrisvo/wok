@@ -139,6 +139,11 @@ export async function extractZipFile(path: string, outputRoot: string, archiveNa
   const prefix = [...safeName].slice(0, 50).join("").replace(/^-+|-+$/g, "") || "archive";
   await mkdir(outputRoot, { recursive: true });
   const directory = await mkdtemp(join(outputRoot, `${prefix}-`));
+  return extractZipInto(path, directory);
+}
+
+// The caller reserves a new directory so failed extraction can remove it safely.
+export async function extractZipInto(path: string, directory: string): Promise<Extraction> {
   try {
     const count = await new Bun.Archive(Bun.file(path), { format: "zip" }).extract(directory);
     return { directory, count };
